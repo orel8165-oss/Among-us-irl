@@ -33,5 +33,11 @@ npm run test:ui    # שני משחקים שלמים: מנהל, טלוויזיה 
 - **האתר:** Cloudflare Pages בשם `zayfan`, מחובר לענף `main`. בלי פקודת בנייה, תיקיית פלט `public`. חיבורים בהגדרות הפרויקט: `ROOMS` ו-`LIBRARY`.
 - **השרת:** Worker בשם `zayfan-rooms`. הוא **לא** מתעדכן מ-git. אחרי שינוי ב-`worker/` או ב-`lib/engine.js`: `npx wrangler deploy -c worker/wrangler.jsonc`.
 
+## הורדה ואפליקציית אנדרואיד
+- `js/install.js` הוא חלון ההורדה: אנדרואיד, אייפון ו-Windows. הוא מפנה ל-`public/download/zayfan.apk`.
+- `app/` היא אפליקציית האנדרואיד (Capacitor). היא מציגה את האתר החי, אז עדכון לאתר מגיע אליה בלי APK חדש. `PhonePlugin.java` שומר ומשתף קבצים ומשאיר את המסך דולק, ו-`js/phone.js` קורא לו.
+- בונים עם Node 24, Java 21 ו-Android SDK: `npm ci && npx cap sync android` בתיקייה `app`, ואז `./gradlew assembleRelease` בתיקייה `app/android`. בעדכון מעלים את `versionCode`.
+- חותמים עם `zipalign` ו-`apksigner` במפתח הפרטי של 8165, ב-alias `connect8165`. המפתח והסיסמה לא נכנסים ל-git. טביעת האצבע נמצאת ב-`public/.well-known/assetlinks.json`, כדי שקישורים למשחק ייפתחו באפליקציה.
+
 ## פרטיות
 הסרטונים נשארים בטלפון של השחקן. מיקום נשלח רק במשחק עם מפה אמיתית, מוצג רק למנהל ולמתים, ולא נשמר. חדר נמחק 8 שעות אחרי הפעולה האחרונה.
