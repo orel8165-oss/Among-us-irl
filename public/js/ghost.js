@@ -1,0 +1,39 @@
+// The dead player's game: a ghost that walks over the whole map, finishes tasks and sees everyone.
+import { TASKS } from './catalog.js';
+import { t, station } from './i18n.js';
+import { $, esc, put, crew, icon, pop, clock, toast } from './ui.js';
+import { makeMap, placeOf } from './mapview.js';
+import { barHtml, sabHtml } from './meeting.js';
+
+export const agoText = (at) => { const s = Math.max(0, Math.round((clock.now() - at) / 1000)); return s < 8 ? t('now') : document.documentElement.lang === 'he' ? `${t('ago')} ${s < 60 ? `${s} ${t('sec')}` : `${Math.round(s / 60)} ${t('min')}`}` : `${s < 60 ? `${s}${t('sec')}` : `${Math.round(s / 60)} ${t('min')}`} ${t('ago')}`; };
+/** Everything about one player, for those who may know it. */
+export const infoHtml = (v, p, locs) => { const by = v.players.find((x) => x.id === p.death?.by), l = locs?.[p.id]; return `<header>${crew(p.color, 54, p.dead ? 'dead' : '')}<div><h2>${esc(p.name)}</h2><b class="r-${p.role}">${t(`r_${p.role}`)}</b> · ${t(p.dead ? 'dead' : 'alive')}</div><button class="x" data-v="" aria-label="${t('close')}">✕</button></header>${by ? `<p>${t('killed_by')} <b>${esc(by.name)}</b></p>` : ''}<p>${t('place')}: ${p.last ? `${station(p.last.id)} · ${agoText(p.last.at)}` : t('nowhere')}${l ? ` · GPS ${agoText(l[3])}` : ''}</p>${p.kills ? `<p>${t('kills')}: <b>${p.kills}</b></p>` : ''}<ul class="tl">${(p.tasks ?? []).map((x) => `<li class="${x.done ? 'done' : ''}">${TASKS[x.id].icon} ${station(x.id)}</li>`).join('')}</ul>`; };
+
+export function ghostScreen(root, net, doTask, leave) {
+  root.innerHTML = `<section class="ghost"><div class="gmap"></div><div class="top"></div><div class="gside"><button class="btn" data-g="all">${t('ghost_players')}</button><button class="btn" data-g="tasks">${t('mytasks')}</button></div><button class="btn follow" data-g="free" hidden>${t('unfollow')}</button><button class="btn go gdo" data-g="do" hidden></button><div class="stick"><i></i></div></section>`;
+  let v, mv, stop = false, at = null, dir = { x: 0, y: 0 }, last = performance.now(), near = null, follow = null, busy = false, starting = false; const sec = $('.ghost', root), go = $('.gdo', root), free = $('.follow', root), keys = new Set();
+  const open = () => new Set(v.me.role === 'impostor' || v.me.role === 'jester' ? [] : v.me.tasks.filter((x) => !x.done).map((x) => x.id));
+  async function start() {
+    starting = true; try { mv = await makeMap($('.gmap', root), { map: v.map, pic: `/api/rooms/${v.code}/map?v=${v.map.v}`, stations: v.stations, locked: true }); } catch { starting = false; setTimeout(() => { if (!stop && !mv) void start(); }, 3000); return; } if (stop) { mv.remove(); return; }
+    mv.pick = (id) => info(id); const mine = v.players.find((p) => p.id === v.me.id), p = placeOf(mv, { ...mine, dead: false }, net.locs); if (mv.geo) mv.m.setZoom(Math.max(v.map.zoom, 19), { animate: false }); else mv.m.setZoom(Math.max(mv.m.getZoom(), Math.log2(Math.max(innerWidth, innerHeight) / 900)), { animate: false }); at = p?.at ?? mv.m.getCenter(); paint(); requestAnimationFrame(frame);
+  }
+  function paint() { if (!mv) return; const mine = open(); mv.points(v.stations, (id) => (mine.has(id) ? { cls: 'mine' } : { cls: 'dim' })); people(); }
+  function people() { const ids = new Set([v.me.id]); for (const p of v.players) { if (p.id === v.me.id || p.left || p.death?.found) continue; const w = placeOf(mv, p, net.locs); if (!w) continue; ids.add(p.id); mv.person(p, w.at, `${p.role === 'impostor' ? 'imp' : ''} ${p.dead ? 'dead' : ''} ${w.live ? 'live' : ''}`); } mv.keepPeople(ids); }
+  function frame(now) {
+    if (stop) return; const dt = Math.min(.05, (now - last) / 1000); last = now; const m = mv.m, k = { x: dir.x + (keys.has('ArrowRight') - keys.has('ArrowLeft')), y: dir.y + (keys.has('ArrowDown') - keys.has('ArrowUp')) }, moved = Math.hypot(k.x, k.y) > .1; if (moved && follow) { follow = null; free.hidden = true; }
+    if (follow) { const p = v.players.find((x) => x.id === follow), w = p && placeOf(mv, p, net.locs); if (w) at = w.at; } else if (moved && !busy) { const q = m.project(at), n = Math.max(1, Math.hypot(k.x, k.y)); q.x += k.x / n * 190 * dt; q.y += k.y / n * 190 * dt; at = m.unproject(q); if (!mv.geo) at = window.L.latLng(Math.max(-mv.h, Math.min(0, at.lat)), Math.max(0, Math.min(mv.w, at.lng))); }
+    if (moved || follow || !frame.set) { frame.set = true; m.setView(at, m.getZoom(), { animate: false }); mv.person({ ...v.me, id: v.me.id }, at, 'dead me'); }
+    const c = m.project(at); let best = null, d = 58; for (const id of open()) { const s = mv.spot(id); if (!s) continue; const n = m.project(s).distanceTo(c); if (n < d) { d = n; best = id; } } if (best !== near) { near = best; go.hidden = !best; if (best) go.textContent = `${TASKS[best].icon} ${t('ghost_do')}: ${station(best)}`; } requestAnimationFrame(frame);
+  }
+  async function info(id) { const p = v.players.find((x) => x.id === id); if (!p) return; const r = await pop(`${infoHtml(v, p, net.locs)}${p.id !== v.me.id ? `<button class="btn go" data-v="f">${t('follow')}</button>` : ''}`); if (r === 'f') { if (mv && placeOf(mv, p, net.locs)) { follow = id; free.hidden = false; free.textContent = `${t('unfollow')} (${p.name})`; } else toast(t('nowhere')); } }
+  const work = async (id) => { if (busy) return; busy = true; if (await doTask(id)) net.send('task', { id }); busy = false; };
+  sec.addEventListener('click', async (e) => {
+    const g = e.target.closest('[data-g]')?.dataset.g; if (g === 'do' && near) void work(near); if (g === 'free') { follow = null; free.hidden = true; }
+    if (g === 'all') { const r = await pop(`<header><h2>${t('ghost_players')}</h2><button class="x" data-v="" aria-label="${t('close')}">✕</button></header><p class="dim">${t('ghost_p')}</p><ul class="roles">${v.players.map((p) => `<li><button data-v="${p.id}">${crew(p.color, 32, p.dead ? 'dead' : '')}<span>${esc(p.name)}<small>${p.last ? station(p.last.id) : ''}</small></span><b class="r-${p.role}">${t(`r_${p.role}`)}</b></button></li>`).join('')}</ul><button class="link" data-v="leave">${t('leave')}</button>`); if (r === 'leave') leave(); else if (r) void info(r); }
+    if (g === 'tasks') { const mine = open(), r = await pop(`<header><h2>${t('mytasks')}</h2><button class="x" data-v="" aria-label="${t('close')}">✕</button></header><ul class="places">${v.me.tasks.map((x) => `<li class="${x.done ? 'done' : 'mine'}">${TASKS[x.id].icon}<span>${station(x.id)}<small>${esc(v.stations.find((s) => s.id === x.id)?.desc ?? '')}</small></span>${mine.has(x.id) && !mv?.spot(x.id) ? `<button class="btn go" data-v="${x.id}">${t('ghost_do')}</button>` : ''}</li>`).join('')}</ul>`); if (r) void work(r); } // a task that nobody placed on the map can be done from here
+  });
+  const stick = $('.stick', root), knob = $('i', stick), mv_ = (e) => { const b = stick.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2, n = Math.hypot(x, y), r = b.width * .36, k = n > r ? r / n : 1; dir = { x: x * k / r, y: y * k / r }; knob.style.translate = `${x * k}px ${y * k}px`; }, end = () => { dir = { x: 0, y: 0 }; knob.style.translate = ''; };
+  stick.onpointerdown = (e) => { e.preventDefault(); stick.setPointerCapture(e.pointerId); mv_(e); }; stick.onpointermove = (e) => { if (stick.hasPointerCapture(e.pointerId)) mv_(e); }; stick.onpointerup = stick.onpointercancel = end;
+  const kd = (e) => { if (e.key.startsWith('Arrow') && !$('dialog[open]')) keys.add(e.key); }, ku = (e) => keys.delete(e.key); addEventListener('keydown', kd); addEventListener('keyup', ku); frame.set = false;
+  return { view(n) { v = n; put($('.top', root), `<div class="gtitle">${icon('skull', 18)} ${t('ghost')}</div>${barHtml(v)}${sabHtml(v)}`); if (!mv && !starting) void start(); else paint(); }, loc() { if (mv) people(); }, stop() { stop = true; mv?.remove(); removeEventListener('keydown', kd); removeEventListener('keyup', ku); } };
+}

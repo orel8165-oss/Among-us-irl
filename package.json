@@ -1,0 +1,13 @@
+{
+  "name": "zayfan",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev -c worker/dev.jsonc --port 8790",
+    "test": "node --test tests/engine.test.mjs",
+    "test:ui": "node tests/ui.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}
