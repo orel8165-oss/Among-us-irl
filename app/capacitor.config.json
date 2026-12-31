@@ -1,0 +1,8 @@
+{
+  "appId": "app.zayfan8165",
+  "appName": "Zayfan",
+  "webDir": "www",
+  "backgroundColor": "#12282c",
+  "appendUserAgent": "8165Link",
+  "server": { "url": "https://zayfan.pages.dev", "errorPath": "offline.html" }
+}

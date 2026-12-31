@@ -3,6 +3,8 @@ import qrcode from '../vendor/qrcode.mjs';
 import { STATIONS } from './catalog.js';
 import { t, station, getLang } from './i18n.js';
 import { qrText } from './camera.js';
+import { toast } from './ui.js';
+import { inApp, saveFile } from './phone.js';
 
 const make = (text) => { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q; };
 export function qrSvg(text, cls = 'qr') { const q = make(text), n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`; return `<svg class="${cls}" viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`; }
@@ -27,4 +29,4 @@ export async function pdf(stations) {
   pages.forEach((j, i) => { const n = 3 + i * 3, d = 'q 595 0 0 842 0 0 cm /I Do Q'; obj(n, () => add(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I ${n + 1} 0 R>>>>/Contents ${n + 2} 0 R>>`)); obj(n + 1, () => { add(`<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>stream\n`); add(j); add('\nendstream'); }); obj(n + 2, () => add(`<</Length ${d.length}>>stream\n${d}\nendstream`)); });
   const start = size, count = 3 + pages.length * 3; add(`xref\n0 ${count}\n0000000000 65535 f \n${at.slice(1).map((x) => `${String(x).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${count}/Root 1 0 R>>\nstartxref\n${start}\n%%EOF`); return new Blob(parts, { type: 'application/pdf' });
 }
-export function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); }
+export async function download(blob, name) { if (inApp()) { await saveFile(blob, name); toast(t('saved')); return; } const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3); }
