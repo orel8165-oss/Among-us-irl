@@ -1,0 +1,8 @@
+{
+  "name": "zayfan-rooms",
+  "main": "room.js",
+  "compatibility_date": "2026-04-07",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "LIBRARY", "class_name": "Library" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Library"] }]
+}

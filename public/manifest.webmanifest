@@ -1,0 +1,1 @@
+{ "name": "זייפן · Zayfan", "short_name": "זייפן", "start_url": "/", "display": "standalone", "background_color": "#12282c", "theme_color": "#12282c", "dir": "auto", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }] }
