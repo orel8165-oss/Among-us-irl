@@ -9,7 +9,7 @@ const TEXT = {
     twoTitle: 'מאיזו שמירה להמשיך?', twoText: 'שיחקת באותה שמירה גם כאן וגם במקום אחר. השמירה השנייה תימחק.', mine: 'מהמכשיר הזה', theirs: 'מהחשבון',
     moveTitle: 'להעביר את ההתקדמות לחשבון?', moveText: 'יש במכשיר הזה התקדמות ששוחקה בלי חשבון.', yes: 'להעביר', no: 'לא עכשיו', full: 'אין מקום פנוי בחשבון, אז חלק מהשמירות נשארו במכשיר.',
     go: 'כניסה עם \u20668165 Connect\u2069', byName: 'עם שם משתמש וסיסמה', badCode: 'החיבור לא הושלם. נסו שוב.',
-    saves: 'שמירות', slot: 'שמירה', empty: 'שמירה חדשה', now: 'פתוחה עכשיו', del: 'מחיקה', delTitle: 'למחוק את השמירה?', delText: 'אי אפשר להחזיר אותה.', cancel: 'ביטול',
+    saves: 'שמירות', slot: 'שמירה', empty: 'שמירה חדשה', now: 'פתוחה עכשיו', help: 'עזרה ממנהל', del: 'מחיקה', delTitle: 'למחוק את השמירה?', delText: 'אי אפשר להחזיר אותה.', cancel: 'ביטול',
   },
   en: {
     title: '8165 account', why: 'Sign in and your progress is saved and follows you between devices.', login: 'Sign in', register: 'New account', name: 'Username', pass: 'Password', shown: 'Name shown in the game',
@@ -18,7 +18,7 @@ const TEXT = {
     twoTitle: 'Which save do you want to continue?', twoText: 'You played the same save here and somewhere else. The other one will be deleted.', mine: 'From this device', theirs: 'From the account',
     moveTitle: 'Move your progress to the account?', moveText: 'This device has progress that was played without an account.', yes: 'Move it', no: 'Not now', full: 'The account has no free slot, so some saves stayed on this device.',
     go: 'Sign in with 8165 Connect', byName: 'Use a username and password', badCode: 'Connecting did not finish. Please try again.',
-    saves: 'Saves', slot: 'Save', empty: 'New save', now: 'Open now', del: 'Delete', delTitle: 'Delete this save?', delText: 'It cannot be brought back.', cancel: 'Cancel',
+    saves: 'Saves', slot: 'Save', empty: 'New save', now: 'Open now', help: 'Help from an admin', del: 'Delete', delTitle: 'Delete this save?', delText: 'It cannot be brought back.', cancel: 'Cancel',
     e400: 'Please check the username and password.', e401: 'Wrong username or password.', e409: 'This username is taken.', e429: 'Too many tries. Please wait and try again.',
   },
 };
@@ -73,9 +73,20 @@ class Connect {
   async openAccount() {
     if (!this.user) return this.signInDialog(false);
     const t = this.t, line = el('p', {}, t[`s_${this.status}`]), stop = this.on('status', () => { line.textContent = t[`s_${this.status}`]; });
-    const act = await this.dialog((done) => [el('h2', {}, this.user.displayName), el('p', {}, el('bdi', {}, `@${this.user.username}`)), line,
+    const act = await this.dialog((done) => [el('h2', {}, this.user.displayName), el('p', {}, el('bdi', {}, `@${this.user.username}`)), line, this.canHelp && el('button', { onclick: () => done('help') }, t.help),
       !this.viewing && el('button', { class: 'bad', onclick: () => done('out') }, t.out), el('button', { onclick: () => done() }, t.close)]);
-    stop(); if (act === 'out') await this.signOut();
+    stop(); if (act === 'out') await this.signOut(); if (act === 'help') await this.requestHelp();
+  }
+  /** Whether to show "Help from an admin" in the settings. Not while an admin looks at this account from 8165 Connect. */
+  get canHelp() { return !this.viewing && window.top === window; }
+  /** "Help from an admin": says that it was asked, and alerts the admins in 8165 Connect. One who comes sees this page live and can act in it, until either side ends it. */
+  async requestHelp() {
+    if (!this.canHelp) return; if (!this.user) await this.signInDialog(false); if (!this.user) return;
+    try { await (await this.helper()).open(); } catch (e) { await this.tell((this.o.lang === 'he' && e instanceof Error && e.status && e.message) || this.t.offlineErr); }
+  }
+  /** The help itself lives on 8165 Connect and loads only when asked for, so that it stays the same in every game. */
+  helper() {
+    return (this.help ??= import(/* webpackIgnore: true */ /* @vite-ignore */ `${this.o.hub}/help/client.js${this.missed ? `?${this.missed}` : ''}`).then((m) => m.adminHelp({ hub: this.o.hub, gameId: this.o.gameId, lang: () => this.o.lang, token: () => (this.viewing ? '' : this.token), onDialog: (open) => this.emit('dialog', open) })).catch((e) => { this.help = null; this.missed = Date.now(); throw e; }));
   }
   /** A ready-made grid of the save slots. */
   async openSaves() {
@@ -104,7 +115,7 @@ class Connect {
     await this.pull(true); await this.adopt();
   }
   async signOut() {
-    this.emit('flush'); await this.push(); const st = this.st; if (!Object.values(st.cells).some((c) => c.dirty) && !st.gone.length) put(`${this.base}:${st.owner}`, null); // unsent progress waits here for the next sign-in
+    await Promise.resolve(this.help).then((h) => h?.end()).catch(() => {}); this.emit('flush'); await this.push(); const st = this.st; if (!Object.values(st.cells).some((c) => c.dirty) && !st.gone.length) put(`${this.base}:${st.owner}`, null); // unsent progress waits here for the next sign-in
     void this.api('signout', 'POST', {}).catch(() => {}); this.forget();
   }
 
@@ -115,6 +126,7 @@ class Connect {
     if (view) await this.view(code).catch(() => { void this.tell(this.t.badView); });
     if (!this.viewing) { const job = code && !view ? this.signIn('code', { code }).catch((e) => { if (!this.user) void this.tell(e.message); return this.pull(true); }) : this.pull(true); await Promise.race([job, new Promise((r) => setTimeout(r, 2500))]); }
     this.started = true; this.emit('load', this.data);
+    try { if (this.user && this.canHelp && localStorage.getItem(`${this.base}:help`)) void this.helper().then((h) => h.resume(), () => {}); } catch { /* storage unavailable */ } // help was asked before the page was loaded again
     addEventListener('online', () => void this.pull()); addEventListener('pagehide', () => { this.emit('flush'); void this.push(true); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { this.emit('flush'); void this.push(true); } else void this.pull(); });
     addEventListener('hashchange', () => { if (/#8165(view)?=/.test(location.hash)) location.reload(); }); // the game was already open when 8165 Connect sent the player here
