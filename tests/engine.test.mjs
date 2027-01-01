@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { create, join, act, tick, nextAt, view, living, progress, Refuse } from '../lib/engine.js';
 import { TASKS, byLen } from '../public/js/catalog.js';
+import { cellOf, gridOf, inZone, sizeOf } from '../public/js/zone.js';
 
 function game(n = 6, settings = {}) {
   const s = create('12345', { uid: 'h' }, 0), g = { s, t: 1000 };
@@ -59,4 +60,11 @@ test('a player who leaves takes their tasks with them, and the room can play aga
 test('no secrets for living players or for the open map screen', () => {
   const g = game(8, { impostors: 2 }).start(), [c] = g.role('crew'), [i, j] = g.role('impostor'); for (const who of [{ kind: 'player', id: c.id }, { kind: 'map' }]) { const v = view(g.s, who); assert.ok(v.players.every((p) => !('role' in p) && !('tasks' in p) && !('last' in p))); assert.ok(!('pin' in v) && !('log' in v)); assert.ok(!JSON.stringify(v).includes(c.ticket)); }
   assert.equal(g.view(i).players.filter((p) => p.role === 'impostor').length, 2); assert.ok(j);
+});
+test('a play area of any shape, with a grid', () => {
+  const g = game(4), at = (x, y) => [32 - y / 111320, 34.8 + x / (111320 * Math.cos(32 * Math.PI / 180))], p = [[0, 0], [100, 0], [100, 40], [40, 40], [40, 100], [0, 100]].map((a) => at(...a)), geo = { kind: 'geo', lat: 32, lng: 34.8, zoom: 19 }; // the shape of an L
+  g.host('map', { v: { ...geo, zone: { p, cell: 20 } } }); const map = g.s.map; assert.equal(map.zone.p.length, 6); assert.ok(Math.abs(sizeOf(map.zone) - 6400) < 40);
+  assert.ok(inZone(map.zone, ...at(20, 90))); assert.ok(!inZone(map.zone, ...at(80, 80)), 'the corner that is cut out'); const [la, ln] = at(70, 30); assert.equal(cellOf(map, { x: ln, y: la }), 'D2'); assert.equal(cellOf(map, { x: 35, y: 32 }), ''); assert.equal(cellOf({ kind: 'none' }, {}), '');
+  assert.ok(gridOf({ p: [at(0, 0), at(9000, 0), at(0, 9000)], cell: 5 }).cols <= 26, 'a big area gets bigger squares');
+  for (const bad of [{ p: p.slice(0, 2) }, { p: [[1, 2], [3, 'x'], [4, 5]] }, { p: 'x' }, 7]) { g.host('map', { v: { ...geo, zone: bad } }); assert.equal(g.s.map.zone, undefined); }
 });

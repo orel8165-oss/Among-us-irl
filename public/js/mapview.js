@@ -2,6 +2,7 @@
 import { STATIONS } from './catalog.js';
 import { station } from './i18n.js';
 import { crew, esc } from './ui.js';
+import { zoneSvg } from './zone.js';
 
 const L = () => window.L;
 const load = () => (load.p ??= new Promise((ok, no) => { const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet.css'; document.head.append(c); const s = document.createElement('script'); s.src = 'vendor/leaflet.js'; s.onload = ok; s.onerror = () => { load.p = null; no(new Error('leaflet')); }; document.head.append(s); }));
@@ -36,9 +37,15 @@ export async function makeMap(box, { map, pic, stations = [], locked = false, co
     /** A person on the map. at: a map place, or null to remove. */
     person(p, at, cls = '') { const old = people[p.id]; if (!at) { old?.remove(); delete people[p.id]; return; } const key = `${p.color}${p.name}${cls}`; if (old && old.key === key) { old.setLatLng(at); return; } old?.remove(); const n = people[p.id] = L().marker(at, { icon: L().divIcon({ className: `who ${cls}`, html: `${crew(p.color, 38, cls.includes('dead') ? 'dead' : '')}<span>${esc(p.name)}</span>`, iconSize: [38, 38], iconAnchor: [19, 30] }), zIndexOffset: 1000 }).addTo(m); n.key = key; if (api.pick) n.on('click', () => api.pick(p.id)); },
     keepPeople(ids) { for (const id of Object.keys(people)) if (!ids.has(id)) { people[id].remove(); delete people[id]; } },
-    frame() { const ps = stations.map((s, i) => where(s, i)).filter(Boolean); if (geo && ps.length > 1) m.fitBounds(L().latLngBounds(ps).pad(.35), { animate: false, maxZoom: 20 }); },
+    frame() { if (api.area) { m.fitBounds(api.area.pad(.06), { animate: false, maxZoom: 21 }); return; } const ps = stations.map((s, i) => where(s, i)).filter(Boolean); if (geo && ps.length > 1) m.fitBounds(L().latLngBounds(ps).pad(.35), { animate: false, maxZoom: 20 }); },
     resize: () => { m.invalidateSize({ animate: false }); if (!geo) m.fitBounds(L().latLngBounds(pos(0, 1), pos(1, 0)), { animate: false }); }, remove: () => { ro.disconnect(); m.remove(); },
-  }; let first = true; const ro = new ResizeObserver(() => { if (first) { first = false; return; } api.resize(); }); ro.observe(box); api.points(stations); return api;
+  };
+  /** Draws the play area, or takes it away. Everything outside it goes dark. */
+  let drawn = []; api.zone = (z) => {
+    drawn.forEach((x) => x.remove()); drawn = []; api.area = null; if (!geo || !z) return; const { svg, bounds } = zoneSvg(z); api.area = L().latLngBounds(bounds);
+    drawn = [L().polygon([[[85, -540], [85, 540], [-85, 540], [-85, -540]], z.p], { stroke: false, fillColor: '#0a1719', fillOpacity: .55, interactive: false }).addTo(m), L().svgOverlay(svg, bounds, { interactive: false }).addTo(m)];
+  }; api.zone(map.zone);
+  let first = true; const ro = new ResizeObserver(() => { if (first) { first = false; return; } api.resize(); }); ro.observe(box); api.points(stations); return api;
 }
 /** Which way every player can be placed: live, or by the last code they scanned. */
 export function placeOf(mv, p, locs) { const l = locs?.[p.id]; if (mv.geo && l && !p.dead) return { at: mv.pos(l[1], l[0]), when: l[3], live: true }; const s = p.last && mv.spot(p.last.id); if (!s) return null; const n = [...p.id].reduce((a, c) => a + c.charCodeAt(0), 0) % 8, d = mv.geo ? 2e-5 : 26; return { at: window.L.latLng(s.lat + Math.sin(n) * d, s.lng + Math.cos(n) * d), when: p.last.at, id: p.last.id }; }
