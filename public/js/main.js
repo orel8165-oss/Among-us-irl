@@ -1,6 +1,6 @@
 // The first screens: who are you, joining, practice and recordings.
 import { TASKS, LENS, STATIONS } from './catalog.js';
-import { t, station, toggleLang, applyLang } from './i18n.js';
+import { t, station, toggleLang, applyLang, getLang } from './i18n.js';
 import { $, esc, crew, icon, pop, ask, tellPop, toast, store } from './ui.js';
 import { account, me, levelOf, onChange, signedIn, keep } from './account.js';
 import { call, say } from './net.js';
@@ -12,6 +12,7 @@ import { download } from './qr.js';
 import { testing, setTesting } from './testing.js';
 import { install, installed } from './install.js';
 import { inApp, shareFiles } from './phone.js';
+import { echoshiftSoon } from './echoshift-ad.js';
 
 applyLang(); $('.netpill').dataset.t = t('reconnect'); const app = $('#app'); let here = 'home';
 const joinCode = () => { const m = /#j=(\d{5})/.exec(location.hash); if (m) { store.set('joining', { code: m[1], at: Date.now() }); history.replaceState(null, '', location.pathname); } const j = store.get('joining'); return j && Date.now() - j.at < 15 * 60e3 ? j.code : null; }; // kept while the player goes to 8165 Connect and back
@@ -60,6 +61,6 @@ async function fill(box) {
 
 // ---------------------------------------------------------------- opening
 home(); const joining = joinCode(), printed = /#(q|b)=/.test(location.hash); if (printed) { history.replaceState(null, '', location.pathname); toast(t('qr_sheet')); }
-account.ready.then(() => { if (here !== 'home') return; if (joining && !account.viewing) void joinPage(); else home(); }); onChange(() => { if (here === 'home') home(); });
+account.ready.then(() => { if (here !== 'home') return; if (joining && !account.viewing) void joinPage(); else home(); if (!account.viewing && !testing && !joining && !printed) void echoshiftSoon(() => here === 'home' && !account.open_, { base: 'icons/', lang: getLang() }); }); onChange(() => { if (here === 'home') home(); });
 addEventListener('hashchange', () => { if (/#j=/.test(location.hash) && here !== 'game') { joinCode(); void joinPage(); } });
 addEventListener('error', (e) => console.error(e.message));
