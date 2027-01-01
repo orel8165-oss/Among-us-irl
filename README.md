@@ -15,6 +15,7 @@
   - `js/minigames.js` מיני-משחק לכל משימה. משימה חדשה = רשומה ב-`catalog.js`, פונקציה כאן וטקסט `g_<id>` ב-`i18n.js`
   - `js/player.js`, `host.js`, `display.js`, `ghost.js`, `meeting.js` המסכים
   - `js/camera.js` מצלמה, סריקה והקלטה למכשיר. `js/mapview.js` המפות. `js/qr.js` קודים ו-PDF
+  - `js/testing.js` מצב בדיקה: משחקים בלי חשבון, שהקוד שלהם מתחיל ב-0. כל לשונית היא שחקן אחר, אין XP, והשרת לא מערבב אותם עם משחקים רגילים
   - `js/connect8165.js` מועתק מה-Skill של 8165 Connect, לא משנים אותו כאן
 - `lib/engine.js` חוקי המשחק. השרת מחזיק את המצב, וכל טלפון מקבל רק מה שמותר לו לדעת
 - `lib/api.js`, `functions/` הכניסה לשרת, ובדיקת החשבון מול 8165 Connect
@@ -26,6 +27,7 @@ npm ci
 npm run dev        # הכול בפורט 8790. צריך לידו עותק של 8165-connect בפורט 8788
 npm test           # חוקי המשחק
 node tests/games.mjs   # משחק בכל המיני-משחקים (צריך Playwright)
+node tests/testmode.mjs # מצב בדיקה: משחק בלי חשבון, ארבע לשוניות בדפדפן אחד
 npm run test:ui    # שני משחקים שלמים: מנהל, טלוויזיה ושישה טלפונים
 ```
 
