@@ -9,6 +9,7 @@ import { play as sfx } from './sound.js';
 import { award } from './account.js';
 import { meetingHtml, overHtml, barHtml, sabHtml } from './meeting.js';
 import { makeMap } from './mapview.js';
+import { cellOf } from './zone.js';
 import { qrSvg } from './qr.js';
 import { qrText } from './camera.js';
 import { ghostScreen } from './ghost.js';
@@ -62,7 +63,7 @@ export function playerScreen(app, { code, ticket }, home) {
   }
   const mates = (others) => { const l = others.filter((p) => p.role === 'impostor'); return v.me.role === 'impostor' && l.length ? `<p>${t('mates')}</p><div class="chips">${l.map((p) => `<span class="chip">${crew(p.color, 28)}${esc(p.name)}</span>`).join('')}</div>` : ''; };
   function hudDraw(m) {
-    const hide = v.sab?.type === 'comms' && m.role !== 'impostor', desc = (id) => v.stations.find((s) => s.id === id)?.desc;
+    const hide = v.sab?.type === 'comms' && m.role !== 'impostor', desc = (id) => { const s = v.stations.find((x) => x.id === id); return [cellOf(v.map, s), s?.desc].filter(Boolean).join(' · '); };
     put(hud, `<div class="top">${barHtml(v)}${sabHtml(v)}</div><details class="tasks" ${store.get('tasksShut') ? '' : 'open'}><summary>${t('mytasks')} <b dir="ltr">${m.tasks.filter((x) => x.done).length}/${m.tasks.length}</b></summary>${hide ? `<p>${t('sab_comms')}</p>` : `<ul>${m.tasks.map((x) => `<li class="${x.done ? 'done' : ''}">${TASKS[x.id].icon} <span>${station(x.id)}${desc(x.id) ? `<small>${esc(desc(x.id))}</small>` : ''}</span></li>`).join('')}</ul>`}</details>
       <div class="cambtns"><button class="round" data-act="flip" aria-label="${t('flip')}">${icon('flip')}</button>${rec.on ? `<span class="recdot">${t('rec')}</span>` : ''}</div>${cam.stream ? '' : `<div class="nocam"><p>${t(cam.error ? 'perm_no' : 'loading')}</p>${cam.error ? `<button class="btn" data-act="cam">${t('perm')}</button>` : ''}</div>`}
       <div class="finder"><i></i><p>${t('scan_hint')}</p><button class="btn" data-act="num">${icon('num')} ${t('typenum')}</button></div>
