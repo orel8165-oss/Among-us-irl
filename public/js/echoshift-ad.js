@@ -1,6 +1,15 @@
 // The announcement of Echoshift, the 8165 puzzle game. The same file is in every 8165 project, with its pictures beside it or in the site's public folder.
 // It opens once per device and its button leads to the download page in 8165 Connect.
-const PAGE = 'https://8165-connect.pages.dev/get/echoshift', KEY = 'echoshift-ad';
+const HUB = 'https://8165-connect.pages.dev', PAGE = `${HUB}/get/echoshift`, KEY = 'echoshift-ad';
+/**
+ * On Android the 8165 Connect app opens /connect links, and without the app the site shows the same page. Browsers get an address that names the app,
+ * because some of them (Samsung Internet) keep a plain link to themselves. Our own Android apps hand the plain link to the phone.
+ */
+function link() {
+  const u = navigator.userAgent, to = '/connect?get=echoshift'; if (!/Android/.test(u)) return { href: PAGE, out: 'target="_blank" rel="noopener"' };
+  const browser = /Chrome\//.test(u) && !/; wv\)/.test(u) && !window.Capacitor?.isNativePlatform?.();
+  return { href: browser ? `intent://${HUB.slice(8)}${to}#Intent;scheme=https;package=app.connect8165;S.browser_fallback_url=${encodeURIComponent(PAGE)};end` : HUB + to, out: '' };
+}
 const TEXT = {
   he: { dir: 'rtl', art: 'שני הדים, כחול וכתום, עומדים בחדר חידה', h: 'המשחק החדש של 8165', p: 'מקליטים את עצמכם, והשכפול שלכם חוזר על כל צעד. יחד איתו פותרים 50 חדרי חידות בתלת ממד.', go: 'להורדה ב-\u20668165 Connect\u2069', no: 'לא עכשיו' },
   en: { dir: 'ltr', art: 'Two echoes, one blue and one orange, standing in a puzzle room', h: 'The new game from 8165', p: 'Record yourself, and your copy repeats every step. Solve 50 3D puzzle rooms together.', go: 'Get it on 8165 Connect', no: 'Not now' },
@@ -21,11 +30,11 @@ export const adWaiting = () => { if (shown) return false; try { return !localSto
  * base: the folder of the two pictures. lang: 'he' or 'en'. get: runs instead of opening the download page.
  */
 export function echoshiftAd({ base = '', lang = 'he', get } = {}) {
-  const t = TEXT[lang] ?? TEXT.he, d = document.createElement('dialog'), box = document.createElement('div'), root = box.attachShadow({ mode: 'open' });
+  const t = TEXT[lang] ?? TEXT.he, to = link(), d = document.createElement('dialog'), box = document.createElement('div'), root = box.attachShadow({ mode: 'open' });
   shown = true; try { localStorage.setItem(KEY, '1'); } catch { /* storage unavailable: once per visit */ }
   d.className = 'echoshift-ad'; d.dir = t.dir; d.setAttribute('aria-label', `Echoshift. ${t.h}`);
   for (const [k, v] of Object.entries({ padding: '0', border: '0', margin: 'auto', width: 'min(720px,calc(100vw - 24px))', 'max-width': 'none', 'max-height': 'calc(100dvh - 24px)', overflow: 'auto', background: '#0a1118', 'border-radius': '22px', 'box-shadow': '0 24px 80px #000a', transform: 'none', rotate: 'none', outline: 'none' })) d.style.setProperty(k, v, 'important');
-  root.innerHTML = `<style>${CSS}</style><div class="box"><div class="pic"><img class="art" src="${base}echoshift-art.webp" alt="${t.art}"><img class="logo" src="${base}echoshift-logo.webp" alt="Echoshift" width="760" height="138"></div><div class="txt"><h2>${t.h}</h2><p>${t.p}</p><a class="go" href="${PAGE}" target="_blank" rel="noopener">${t.go}</a><button class="no" type="button">${t.no}</button></div></div>`;
+  root.innerHTML = `<style>${CSS}</style><div class="box"><div class="pic"><img class="art" src="${base}echoshift-art.webp" alt="${t.art}"><img class="logo" src="${base}echoshift-logo.webp" alt="Echoshift" width="760" height="138"></div><div class="txt"><h2>${t.h}</h2><p>${t.p}</p><a class="go" href="${to.href}" ${to.out}>${t.go}</a><button class="no" type="button">${t.no}</button></div></div>`;
   const dim = document.createElement('style'); dim.textContent = 'dialog.echoshift-ad::backdrop{background:#03070cd9}'; d.append(dim, box); document.body.append(d);
   for (const k of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click', 'touchstart', 'touchend']) d.addEventListener(k, (e) => e.stopPropagation()); // the page under it may be a game that listens to everything
   root.querySelector('.no').onclick = () => d.close();
