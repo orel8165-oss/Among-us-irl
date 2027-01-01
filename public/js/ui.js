@@ -2,13 +2,16 @@
 import { t } from './i18n.js';
 import { COLORS } from './catalog.js';
 import { inApp, screenOn } from './phone.js';
+import { testing } from './testing.js';
 
 export const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const el = (html) => { const n = document.createElement('template'); n.innerHTML = html.trim(); return n.content.firstElementChild; };
 /** Changes the page only when something is different, so animations and scrolling survive an update. */
 export const put = (n, html) => { if (n && n.__h !== html) { n.__h = html; n.innerHTML = html; return true; } return false; };
-export const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(`irl:${k}`)); } catch { return null; } }, set: (k, v) => { try { if (v === null) localStorage.removeItem(`irl:${k}`); else localStorage.setItem(`irl:${k}`, JSON.stringify(v)); } catch { /* storage unavailable */ } } };
+// In test mode the open game belongs to the tab, so several tabs can be several people.
+const shelf = (k) => (testing && ['last', 'host', 'tv', 'joining', 'house'].includes(k) ? sessionStorage : localStorage);
+export const store = { get: (k) => { try { return JSON.parse(shelf(k).getItem(`irl:${k}`)); } catch { return null; } }, set: (k, v) => { try { if (v === null) shelf(k).removeItem(`irl:${k}`); else shelf(k).setItem(`irl:${k}`, JSON.stringify(v)); } catch { /* storage unavailable */ } } };
 
 const shade = (hex, k) => `#${[1, 3, 5].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).toString(16).padStart(2, '0')).join('')}`;
 /** A player: a house robot with a screen for a face. mood: '' or 'dead' (its switched-off ghost). */

@@ -1,4 +1,5 @@
 // The meeting, on every screen: players, manager and TV.
+import { testing } from './testing.js';
 import { t } from './i18n.js';
 import { crew, esc, until } from './ui.js';
 
@@ -20,7 +21,7 @@ export function meetingHtml(v, sel) {
 export function overHtml(v, up, extra = '') {
   const o = v.over, me = o.me, w = o.winner, won = me?.won, team = w === 'jester' ? v.players.filter((p) => p.id === o.who) : v.players.filter((p) => (w === 'impostor') === (p.role === 'impostor') && p.role !== 'jester' && !p.left);
   return `<section class="over ${me && w ? (won ? 'win' : 'lose') : w === 'impostor' ? 'lose' : 'win'}"><h1>${me && w ? t(won ? 'win' : 'lose') : t('ended')}</h1><p class="big">${t(`w_${w ?? 'none'}`)}</p><p>${t(`y_${o.why}`)}</p>${w ? `<div class="team">${team.map((p) => `<span>${crew(p.color, 58)}<small>${esc(p.name)}</small></span>`).join('')}</div>` : ''}
-  ${me ? `<div class="xp"><b dir="ltr">+${me.sum} XP</b>${Object.entries(me.parts).filter(([, n]) => n).map(([k, n]) => `<span>${t(`xp_${k}`)} <b>${n}</b></span>`).join('')}${up ? `<em>${t('level')} ${up.n}!</em>` : ''}</div>` : ''}
+  ${me && testing ? `<p class="testnote">${t('test_xp')}</p>` : me ? `<div class="xp"><b dir="ltr">+${me.sum} XP</b>${Object.entries(me.parts).filter(([, n]) => n).map(([k, n]) => `<span>${t(`xp_${k}`)} <b>${n}</b></span>`).join('')}${up ? `<em>${t('level')} ${up.n}!</em>` : ''}</div>` : ''}
   <details><summary>${t('players')}</summary><ul class="roles">${v.players.map((p) => `<li>${crew(p.color, 28, p.dead ? 'dead' : '')}<span>${esc(p.name)}</span><b class="r-${p.role}">${p.role ? t(`r_${p.role}`) : ''}</b></li>`).join('')}</ul></details><div class="acts">${extra}</div></section>`;
 }
 export const barHtml = (v) => (v.bar ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${v.bar.total}" aria-valuenow="${v.bar.done}" aria-label="${t('bar')}"><i style="width:${v.bar.total ? v.bar.done / v.bar.total * 100 : 0}%"></i><span>${t('bar')}</span></div>` : '');
