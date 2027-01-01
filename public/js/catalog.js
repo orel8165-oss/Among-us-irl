@@ -54,9 +54,9 @@ export const RULES = {
   meetings: [1, 0, 5, 1], emergencyCd: [30, 0, 120, 5], gather: [30, 0, 120, 5], discuss: [30, 0, 180, 15], vote: [60, 15, 300, 15], confirm: true, anonymous: false,
   scientist: [0, 0, 3, 1], noisemaker: [0, 0, 3, 1], jester: [0, 0, 1, 1],
   sabotage: true, sabCd: [45, 15, 120, 5], reactor: [75, 30, 180, 15],
-  record: true,
+  record: true, live: true,
 };
-export const RULE_GROUPS = { impostor: ['impostors', 'killCd', 'sabotage', 'sabCd', 'reactor'], tasks: ['short', 'medium', 'long', 'spread', 'bar'], meeting: ['meetings', 'emergencyCd', 'gather', 'discuss', 'vote', 'confirm', 'anonymous'], roles: ['scientist', 'noisemaker', 'jester'], general: ['record'] };
+export const RULE_GROUPS = { impostor: ['impostors', 'killCd', 'sabotage', 'sabCd', 'reactor'], tasks: ['short', 'medium', 'long', 'spread', 'bar'], meeting: ['meetings', 'emergencyCd', 'gather', 'discuss', 'vote', 'confirm', 'anonymous'], roles: ['scientist', 'noisemaker', 'jester'], general: ['record', 'live'] };
 /** Seconds are shown for these. */
 export const SECONDS = new Set(['killCd', 'sabCd', 'reactor', 'emergencyCd', 'gather', 'discuss', 'vote']);
 export const defaults = () => Object.fromEntries(Object.entries(RULES).map(([k, r]) => [k, Array.isArray(r) ? r[0] : r.of ? r.def : r]));

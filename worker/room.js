@@ -3,20 +3,20 @@
 import { DurableObject } from 'cloudflare:workers';
 import * as E from '../lib/engine.js';
 
-const LIFE = 8 * 3600e3, json = (d, status = 200) => Response.json(d, { status }), MAX_PIC = 1_500_000;
+const LIFE = 8 * 3600e3, json = (d, status = 200) => Response.json(d, { status }), MAX_PIC = 1_500_000, FLUSH = 20e3;
 const picture = async (req) => { const b = await req.arrayBuffer(), h = new Uint8Array(b.slice(0, 3)); return b.byteLength <= MAX_PIC && h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff ? b : null; };
 const jpeg = (b) => (b ? new Response(b, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } }) : json({ error: 'e_noroom' }, 404));
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
-    super(ctx, env); this.tries = [];
+    super(ctx, env); this.tries = []; this.track = []; this.flushed = 0;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => { this.s = (await ctx.storage.get('s')) ?? null; });
   }
   async fetch(req) {
     const url = new URL(req.url), what = url.pathname.split('/').pop(), now = Date.now(), uid = req.headers.get('x-uid');
     if (what === 'create') {
-      if (this.s && now < this.s.until) return json({ error: 'e_taken' }, 409); await this.ctx.storage.delete('map');
+      if (this.s && now < this.s.until) return json({ error: 'e_taken' }, 409); await this.ctx.storage.delete('map'); await this.forget();
       this.s = E.create(url.searchParams.get('code'), { uid, ticket: crypto.randomUUID() }, now); this.s.now = now; await this.keep(); return json({ code: this.s.code, ticket: this.s.host.ticket });
     }
     const s = this.s; if (!s || now > s.until) return json({ error: 'e_noroom' }, 404);
@@ -27,6 +27,7 @@ export class Room extends DurableObject {
         this.tries = this.tries.filter((t) => t > now - 60e3); if (this.tries.length >= 10) return json({ error: 'e_tries' }, 429); if (String(pin) !== s.pin) { this.tries.push(now); return json({ error: 'e_pin' }, 403); } return json({ code: s.code, ticket: `feed-${s.pin}` });
       }
       if (what === 'map') { if (req.method !== 'PUT') return jpeg(await this.ctx.storage.get('map')); if (this.who(url.searchParams.get('t'))?.kind !== 'host') return json({ error: 'e_bad' }, 403); const b = await picture(req); if (!b) return json({ error: 'e_picture' }, 400); await this.ctx.storage.put('map', b); return json({ ok: true }); }
+      if (what === 'replay') { const who = this.who(url.searchParams.get('t')); if (!who || who.kind === 'map') return json({ error: 'e_gone' }, 403); if (s.phase !== 'over') return json({ error: 'e_notnow' }, 409); await this.flush(now); const places = [...(await this.ctx.storage.list({ prefix: 'r:' })).values()].flat(); return json({ ...E.replay(s), places }); }
       if (what === 'ws') {
         const who = this.who(url.searchParams.get('t')); if (!who) return json({ error: 'e_gone' }, 403); if (req.headers.get('upgrade') !== 'websocket') return json({ ok: true }); if (this.ctx.getWebSockets().length > 80) return json({ error: 'e_full' }, 429);
         const { 0: client, 1: server } = new WebSocketPair(); if (who.kind === 'player') for (const w of this.of(who.id)) w.close(4001, 'replaced');
@@ -40,21 +41,26 @@ export class Room extends DurableObject {
 
   async webSocketMessage(ws, text) {
     const who = ws.deserializeAttachment(), now = Date.now(); let m; if (!this.s || typeof text !== 'string' || text.length > 40000) return; try { m = JSON.parse(text); } catch { return; } if (!m || typeof m !== 'object') return;
-    if (m.a === 'loc') { this.place(ws, who, m, now); return; }
+    if (m.a === 'loc') { await this.place(ws, who, m, now); return; } if (m.a === 'rtc') { this.link(who, m); return; }
     try { while (E.tick(this.s, now)); E.act(this.s, who, m, now); } catch (e) { if (!(e instanceof E.Refuse)) { console.error(e); ws.send(JSON.stringify({ t: 'no', m: 'e_bad' })); return; } ws.send(JSON.stringify({ t: 'no', a: m.a, m: e.message })); this.send(); return; }
-    await this.keep(); this.send();
+    if (who.kind === 'host' && (m.a === 'start' || m.a === 'again')) await this.forget(); await this.keep(); this.send();
   }
-  /** Places are never written to storage. They stay on the player's own connection, which outlives a sleeping server, and go only to those who already see everything. */
-  place(ws, who, m, now) {
+  /** The last place stays on the player's own connection, which outlives a sleeping server, and goes only to those who already see everything. The way each player walked is kept for the replay, until the next game or until the room closes. */
+  async place(ws, who, m, now) {
     const s = this.s, p = s.players[who.id]; if (!p || s.phase === 'lobby' || s.phase === 'over' || s.map.kind !== 'geo' || p.death || ![m.lat, m.lng].every(Number.isFinite)) return;
     const loc = [m.lat, m.lng, Math.round(m.acc) || 0, now], msg = JSON.stringify({ t: 'loc', id: p.id, l: loc }); ws.serializeAttachment({ kind: who.kind, id: who.id, gid: s.gid, loc }); for (const w of this.ctx.getWebSockets()) if (E.sees(s, w.deserializeAttachment())) w.send(msg);
+    if (loc[2] <= 60 && now >= s.playAt) { this.track.push([p.id, now, +m.lat.toFixed(6), +m.lng.toFixed(6)]); if (now - this.flushed > FLUSH) await this.flush(now); }
   }
+  async flush(now) { this.flushed = now; if (!this.track.length) return; const t = this.track; this.track = []; await this.ctx.storage.put(`r:${now}`, t); }
+  async forget() { this.track = []; const keys = [...(await this.ctx.storage.list({ prefix: 'r:' })).keys()]; for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128)); }
+  /** Two phones agree here how to send a live picture. The picture itself never passes through the server. */
+  link(who, m) { const s = this.s, to = m.to === 'host' ? { kind: 'host' } : { kind: 'player', id: m.to }; if (!['host', 'player'].includes(who.kind) || !E.mayLink(s, who, to)) return; const msg = JSON.stringify({ t: 'rtc', from: who.id ?? 'host', sid: String(m.sid).slice(0, 24), k: m.k, d: m.d }); for (const w of this.ctx.getWebSockets()) { const a = w.deserializeAttachment(); if (a.kind === to.kind && a.id === to.id) try { w.send(msg); } catch { /* closing */ } } }
   async webSocketClose(ws) { const who = ws.deserializeAttachment(); if (this.s && who?.id && !this.of(who.id).some((w) => w !== ws && w.readyState === 1)) { E.hold(this.s, who.id); this.s.now = Date.now(); this.send(ws); } }
   async webSocketError(ws) { await this.webSocketClose(ws); }
 
   async alarm() { const now = Date.now(); if (!this.s) return; if (now >= this.s.until) { for (const w of this.ctx.getWebSockets()) w.close(4004, 'over'); this.s = null; await this.ctx.storage.deleteAll(); return; } while (E.tick(this.s, now)); await this.keep(); this.send(); }
   async keep() {
-    const s = this.s, events = s.events; s.events = []; this.events = [...(this.events ?? []), ...events]; s.until = s.now + LIFE;
+    const s = this.s, events = s.events; s.events = []; if (s.phase === 'over') await this.flush(s.now); this.events = [...(this.events ?? []), ...events]; s.until = s.now + LIFE;
     await this.ctx.storage.put('s', s); await this.ctx.storage.setAlarm(E.nextAt(s) || s.until);
   }
   /** Everyone gets their own view after every change, so no screen ever needs a refresh. */

@@ -17,7 +17,7 @@ export function connect(code, ticket, on) {
     mine.onmessage = (e) => {
       seen = Date.now(); if (e.data === 'pong') return; ok = true; wait = 500; clearTimeout(late); pill(false); const m = JSON.parse(e.data);
       if (m.t === 'v') { const off = m.now - Date.now(); clock.off = Math.abs(off - clock.off) > 5000 || off > clock.off ? off : clock.off * .8 + off * .2; api.v = m.v; if (m.locs) api.locs = m.locs; for (const q of queue.splice(0)) mine.send(q); on.view(m.v, m.e ?? []); }
-      else if (m.t === 'loc') { api.locs[m.id] = m.l; on.loc?.(m.id, m.l); } else if (m.t === 'no') { on.no?.(m); say(new Error(m.m)); }
+      else if (m.t === 'loc') { api.locs[m.id] = m.l; on.loc?.(m.id, m.l); } else if (m.t === 'rtc') { for (const f of [...api.rtc]) f(m); } else if (m.t === 'no') { on.no?.(m); say(new Error(m.m)); }
     };
     mine.onclose = async (e) => {
       if (stop || mine !== ws) return; if ([4001, 4003, 4004].includes(e.code)) { stop = true; pill(false); on.gone({ 4001: 'e_replaced', 4003: 'e_kicked', 4004: 'e_noroom' }[e.code]); return; }
@@ -29,9 +29,9 @@ export function connect(code, ticket, on) {
   const wake = () => { if (stop || document.hidden) return; if (ws?.readyState !== 1 || Date.now() - seen > 25e3) { ws?.close(); const old = ws; ws = null; if (old) old.onclose = null; wait = 500; open(); } };
   beat = setInterval(() => { if (stop) return; if (ws?.readyState === 1) { ws.send('ping'); if (Date.now() - seen > 25e3) wake(); } }, 10e3); addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
   const api = {
-    code, ticket, v: null, locs: {},
+    code, ticket, v: null, locs: {}, rtc: new Set(),
     /** Actions pressed while the connection is away are sent when it is back. Places are not worth keeping. */
-    send: (a, m = {}) => { const s = JSON.stringify({ a, ...m }); if (ws?.readyState === 1) ws.send(s); else if (a !== 'loc' && a !== 'hold' && queue.length < 20) queue.push(s); },
+    send: (a, m = {}) => { const s = JSON.stringify({ a, ...m }); if (ws?.readyState === 1) ws.send(s); else if (!['loc', 'hold', 'rtc', 'out'].includes(a) && queue.length < 20) queue.push(s); },
     close: () => { stop = true; clearTimeout(timer); clearTimeout(late); clearInterval(beat); removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); pill(false); ws?.close(); },
   }; open(); return api;
 }

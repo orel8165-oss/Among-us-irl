@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create, join, act, tick, nextAt, view, living, progress, Refuse } from '../lib/engine.js';
+import { create, join, act, tick, nextAt, view, living, progress, mayLink, replay, Refuse } from '../lib/engine.js';
 import { TASKS, byLen } from '../public/js/catalog.js';
-import { cellOf, gridOf, inZone, sizeOf } from '../public/js/zone.js';
+import { breach, cellOf, gridOf, inZone, sizeOf, spotName, spread } from '../public/js/zone.js';
 
 function game(n = 6, settings = {}) {
   const s = create('12345', { uid: 'h' }, 0), g = { s, t: 1000 };
@@ -67,4 +67,22 @@ test('a play area of any shape, with a grid', () => {
   assert.ok(inZone(map.zone, ...at(20, 90))); assert.ok(!inZone(map.zone, ...at(80, 80)), 'the corner that is cut out'); const [la, ln] = at(70, 30); assert.equal(cellOf(map, { x: ln, y: la }), 'D2'); assert.equal(cellOf(map, { x: 35, y: 32 }), ''); assert.equal(cellOf({ kind: 'none' }, {}), '');
   assert.ok(gridOf({ p: [at(0, 0), at(9000, 0), at(0, 9000)], cell: 5 }).cols <= 26, 'a big area gets bigger squares');
   for (const bad of [{ p: p.slice(0, 2) }, { p: [[1, 2], [3, 'x'], [4, 5]] }, { p: 'x' }, 7]) { g.host('map', { v: { ...geo, zone: bad } }); assert.equal(g.s.map.zone, undefined); }
+});
+// 100 by 100 metres, a pool in one corner and a named yard in another
+const AT = (x, y) => [32 - y / 111320, 34.8 + x / (111320 * Math.cos(32 * Math.PI / 180))], BOX = (x, y, w, h = w) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map((a) => AT(...a));
+const PARK = { kind: 'geo', lat: 32, lng: 34.8, zoom: 19, zone: { p: BOX(0, 0, 100), cell: 20 }, areas: [{ p: BOX(60, 60, 30), name: 'בריכה', bad: true }, { p: BOX(0, 0, 40), name: 'חצר' }, { p: BOX(1, 1, 5), name: '' }] };
+test('named and forbidden places, and leaving the area', () => {
+  const g = game(6); g.host('map', { v: PARK }); const map = g.s.map; assert.equal(map.areas.length, 2, 'a place with no name that is not forbidden says nothing'); const p = (x, y) => { const [a, b] = AT(x, y); return { x: b, y: a }; };
+  assert.equal(spotName(map, p(10, 10)), 'חצר · A1'); assert.equal(spotName(map, p(50, 10)), 'C1'); assert.equal(breach(map, ...AT(50, 50), 5), ''); assert.equal(breach(map, ...AT(70, 70), 50), 'bad'); assert.equal(breach(map, ...AT(106, 50), 8), '', 'inside the doubt'); assert.equal(breach(map, ...AT(106, 50), 3), 'zone'); assert.equal(breach(map, ...AT(120, 50), 90), 'zone');
+  g.start(); const [a, b] = g.role('crew'); g.do(a, 'out', { v: 'zone' }); assert.equal(g.view(a).me.out.v, 'zone'); assert.ok(!JSON.stringify(g.view(b).players).includes('"out"'), 'others are not told'); g.go(10e3); g.do(a, 'out', { v: '' }); g.go(20e3); assert.ok(!g.s.log.some((e) => e.k === 'late'));
+  g.do(a, 'out', { v: 'zone' }); g.go(5e3); g.do(a, 'out', { v: 'bad' }); g.go(10e3 + 1); assert.ok(a.out.late, 'the same 15 seconds go on'); assert.equal(a.death, null, 'a warning only'); assert.equal(g.s.log.filter((e) => e.k === 'late').length, 1);
+  const [lat, lng] = AT(10, 10); g.do(b, 'killed'); assert.equal(nextAt(g.s), 0); g.do(a, 'report', { token: b.death.token, lat, lng }); assert.equal(g.s.meeting.where, 'חצר · A1'); assert.equal(a.out, null); g.no('e_bad', () => g.do(a, 'where', { v: 0 + 9 })); g.no('e_bad', () => g.do(g.role('impostor')[0], 'where', { v: 1 })); g.do(a, 'where', { v: 1 }); assert.equal(g.view(a).meeting.where, 'חצר');
+});
+test('stations spread over the area and stay out of the pool', () => {
+  const g = game(4); g.host('map', { v: PARK }); const map = g.s.map, n = g.s.stations.length, l = spread(map, n), m = (a, b) => Math.hypot((a.y - b.y) * 111320, (a.x - b.x) * 111320 * Math.cos(32 * Math.PI / 180)); assert.equal(l.length, n); for (const s of l) assert.equal(breach(map, s.y, s.x), '');
+  const close = Math.min(...l.flatMap((a, i) => l.slice(i + 1).map((b) => m(a, b)))); assert.ok(close > 10, `closest pair ${close}`); g.host('place', { v: g.s.stations.map((s, i) => ({ id: s.id, ...l[i] })) }); assert.ok(g.s.stations.every((s) => cellOf(map, s)));
+});
+test('live pictures only go to the manager and to the dead who were found', () => {
+  const g = game(6).start(), [a, b, c] = g.role('crew'), w = (p) => ({ kind: 'player', id: p.id }), host = { kind: 'host' }; assert.ok(mayLink(g.s, host, w(a)) && mayLink(g.s, w(a), host)); assert.ok(!mayLink(g.s, w(a), w(b))); g.do(b, 'killed'); assert.ok(!mayLink(g.s, w(b), w(a)), 'not found yet'); g.do(a, 'report', { token: b.death.token }); assert.ok(mayLink(g.s, w(b), w(c))); assert.ok(!mayLink(g.s, { kind: 'map' }, w(a)) && !mayLink(g.s, { kind: 'feed' }, w(a)));
+  g.s.settings.live = false; assert.ok(!mayLink(g.s, host, w(a))); g.host('end'); const r = replay(g.s); assert.ok(r.log.some((e) => e.k === 'killed' && e.p === b.id)); assert.ok(r.to > r.from && a.id in r.trails); g.s.playAt = 9e9; assert.ok(replay(g.s).from < r.log[0].at, 'from the start of the game, not from the last meeting');
 });
