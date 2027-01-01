@@ -33,7 +33,7 @@ export async function makeMap(box, { map, pic, stations = [], locked = false, co
   const api = {
     m, pos, back, geo, layer, spot, w: w * k, h: h * k,
     /** look(id) gives { cls, label }, or null to leave the station out. */
-    points(list, look = () => ({})) { stations = list; marks.clearLayers(); list.forEach((s, i) => { const p = where(s, i), o = look(s.id); if (!p || !o) return; const n = L().marker(p, { icon: L().divIcon({ className: `pin ${o.cls ?? ''}`, html: `<i>${STATIONS[s.id].icon}</i>${o.label === false ? '' : `<span>${esc(station(s.id))}</span>`}`, iconSize: [36, 36], iconAnchor: [18, 18] }), zIndexOffset: o.cls?.includes('mine') ? 500 : 0 }).addTo(marks); if (api.tap) n.on('click', () => api.tap(s.id)); }); },
+    points(list, look = () => ({})) { stations = list; marks.clearLayers(); list.forEach((s, i) => { const p = where(s, i), o = look(s.id); if (!p || !o) return; const n = L().marker(p, { draggable: !!api.moved, icon: L().divIcon({ className: `pin ${o.cls ?? ''}`, html: `<i>${STATIONS[s.id].icon}</i>${o.label === false ? '' : `<span>${esc(station(s.id))}</span>`}`, iconSize: [36, 36], iconAnchor: [18, 18] }), zIndexOffset: o.cls?.includes('mine') ? 500 : 0 }).addTo(marks); if (api.tap) n.on('click', () => api.tap(s.id)); if (api.moved) { n.on('dragstart', () => { api.held = true; }); n.on('dragend', () => { api.held = false; api.moved(s.id, back(n.getLatLng())); }); } }); },
     /** A person on the map. at: a map place, or null to remove. */
     person(p, at, cls = '') { const old = people[p.id]; if (!at) { old?.remove(); delete people[p.id]; return; } const key = `${p.color}${p.name}${cls}`; if (old && old.key === key) { old.setLatLng(at); return; } old?.remove(); const n = people[p.id] = L().marker(at, { icon: L().divIcon({ className: `who ${cls}`, html: `${crew(p.color, 38, cls.includes('dead') ? 'dead' : '')}<span>${esc(p.name)}</span>`, iconSize: [38, 38], iconAnchor: [19, 30] }), zIndexOffset: 1000 }).addTo(m); n.key = key; if (api.pick) n.on('click', () => api.pick(p.id)); },
     keepPeople(ids) { for (const id of Object.keys(people)) if (!ids.has(id)) { people[id].remove(); delete people[id]; } },
@@ -44,7 +44,11 @@ export async function makeMap(box, { map, pic, stations = [], locked = false, co
   let drawn = []; api.zone = (z) => {
     drawn.forEach((x) => x.remove()); drawn = []; api.area = null; if (!geo || !z) return; const { svg, bounds } = zoneSvg(z); api.area = L().latLngBounds(bounds);
     drawn = [L().polygon([[[85, -540], [85, 540], [-85, 540], [-85, -540]], z.p], { stroke: false, fillColor: '#0a1719', fillOpacity: .55, interactive: false }).addTo(m), L().svgOverlay(svg, bounds, { interactive: false }).addTo(m)];
-  }; api.zone(map.zone);
+  };
+  /** Parts of the area that have a name, and forbidden places in red. */
+  let spots = []; const patch = (a) => { const o = a.bad ? { color: '#ff3b30', weight: 3, dashArray: '9 7', fillColor: '#e0261b', fillOpacity: .42 } : { color: '#59e0e6', weight: 2, fillColor: '#59e0e6', fillOpacity: .13 }, n = a.p.length; return [L().polygon(a.p, { ...o, interactive: false }).addTo(m), L().marker([a.p.reduce((x, q) => x + q[0], 0) / n, a.p.reduce((x, q) => x + q[1], 0) / n], { interactive: false, zIndexOffset: -900, icon: L().divIcon({ className: `aname ${a.bad ? 'bad' : ''}`, html: `<span>${a.bad ? '⛔ ' : ''}${esc(a.name ?? '')}</span>`, iconSize: [0, 0] }) }).addTo(m)]; };
+  api.areas = (list) => { spots.forEach((x) => x.remove()); spots = geo ? (list ?? []).flatMap(patch) : []; }; let sketch = []; api.sketch = (a) => { sketch.forEach((x) => x.remove()); sketch = a ? patch(a) : []; };
+  api.zone(map.zone); api.areas(map.areas);
   let first = true; const ro = new ResizeObserver(() => { if (first) { first = false; return; } api.resize(); }); ro.observe(box); api.points(stations); return api;
 }
 /** Which way every player can be placed: live, or by the last code they scanned. */

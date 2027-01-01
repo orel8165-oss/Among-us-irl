@@ -1,14 +1,16 @@
 // The meeting, on every screen: players, manager and TV.
 import { testing } from './testing.js';
 import { t } from './i18n.js';
-import { crew, esc, until } from './ui.js';
+import { crew, esc, icon, until } from './ui.js';
 
+export const replayBtn = () => `<button class="btn go" data-act="replay">${icon('map')} ${t('replay')}</button>`;
 const by = (v, id) => v.players.find((p) => p.id === id);
 export function meetingHtml(v, sel) {
   const m = v.meeting, me = v.me, canVote = me && !me.dead && !me.left && m.stage === 'vote' && !me.vote, res = m.stage === 'result', names = (ids) => ids.map((id) => by(v, id)).filter(Boolean);
   const votes = (id) => { if (!res || !m.votes) return ''; if (v.settings.anonymous) return '<i class="ballot anon"></i>'.repeat(m.votes[id] ?? 0); return Object.entries(m.votes).filter(([, x]) => x === id).map(([who]) => by(v, who)).filter(Boolean).map((p) => `<span class="ballot" title="${esc(p.name)}">${crew(p.color, 24)}<small>${esc(p.name)}</small></span>`).join(''); };
   const head = { body: t('m_body'), button: t('m_button'), host: t('m_host') }[m.why], who = m.by && by(v, m.by);
-  let top = `<h1>${head}</h1>${who ? `<p>${t(m.why === 'body' ? 'reported_by' : 'called_by')} <b>${esc(who.name)}</b></p>` : ''}`;
+  let top = `<h1>${head}</h1>${who ? `<p>${t(m.why === 'body' ? 'reported_by' : 'called_by')} <b>${esc(who.name)}</b></p>` : ''}${m.where ? `<p class="where">📍 ${t('found_at')} <b>${esc(m.where)}</b></p>` : ''}`;
+  const places = me && m.why === 'body' && m.by === me.id ? (v.map.areas ?? []).map((a, i) => (a.name && !a.bad ? `<button class="chip ${m.where === a.name ? 'on' : ''}" data-act="where" data-id="${i}">${esc(a.name)}</button>` : '')).join('') : ''; if (places && !res) top += `<div class="wherepick"><small>${t('where_q')}</small><div class="chips">${places}</div></div>`; // whoever found the body can say where
   if (m.stage === 'gather') return `<section class="meet gather"><div class="alarm">${m.body ? crew(by(v, m.body)?.color, 120, 'dead') : crew(who?.color ?? 0, 120)}</div>${top}<div class="timer">${until(m.until)}</div><p class="big">${t('gather')}</p>${m.dead.length ? `<p>${t('died')}</p><div class="chips">${names(m.dead).map((p) => `<span class="chip">${crew(p.color, 26, 'dead')}${esc(p.name)}</span>`).join('')}</div>` : ''}</section>`;
   if (res) {
     const out = by(v, m.result.out); top = out ? `<h1>${esc(out.name)} ${t('ejected')}</h1>${m.result.role ? `<p class="big">${esc(out.name)} ${t(m.result.role === 'impostor' ? 'was_imp' : 'was_not')}</p><p>${t('left_imp')} <b>${m.result.left}</b></p>` : ''}` : `<h1>${t('noone')}</h1><p>${t(m.result.tie ? 'tie' : 'skipped')}</p>`;
