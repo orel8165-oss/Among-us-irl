@@ -8,7 +8,8 @@ import { play as game } from './minigames.js';
 import { play as sfx } from './sound.js';
 import { award } from './account.js';
 import { meetingHtml, overHtml, barHtml, sabHtml, replayBtn } from './meeting.js';
-import { makeMap } from './mapview.js';
+import { makeMap, placeName } from './mapview.js';
+import { roomById } from './house.js';
 import { OUT_FOR, breach, spotName } from './zone.js';
 import { liveSource } from './live.js';
 import { openReplay } from './replay.js';
@@ -23,7 +24,7 @@ export function doTask(id) {
 }
 /** The scanning window of the camera screen. Resolves with { kind, id }, or null. */
 export function typeNumber() {
-  return pop(`<h2>${t('typenum')}</h2><p>${t('typenum_p')}</p><form method="dialog"><input name="n" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="12" aria-label="${t('typenum')}"><button class="btn go" data-go>${t('ok')}</button></form><button class="link" data-v="">${t('cancel')}</button>`, { on: (d) => { $('form', d).onsubmit = () => { typeNumber.last = $('input', d).value.trim().toLowerCase(); }; $('input', d).focus(); } }).then(() => { const s = typeNumber.last; typeNumber.last = null; if (!s) return null; const id = Object.keys(STATIONS).find((k) => String(STATIONS[k].num) === s); return id ? { kind: 'q', id } : { kind: 'b', id: s }; });
+  return pop(`<h2>${t('typenum')}</h2><p>${t('typenum_p')}</p><form method="dialog"><input name="n" dir="ltr" autocomplete="off" autocapitalize="none" maxlength="12" aria-label="${t('typenum')}"><button class="btn go" data-go>${t('ok')}</button></form><button class="link" data-v="">${t('cancel')}</button>`, { on: (d) => { $('form', d).onsubmit = () => { typeNumber.last = $('input', d).value.trim().toLowerCase(); }; $('input', d).focus(); } }).then(() => { const s = typeNumber.last; typeNumber.last = null; if (!s) return null; const id = Object.keys(STATIONS).find((k) => String(STATIONS[k].num) === s); if (/^6\d\d$/.test(s)) return { kind: 'q', id: `room${+s - 600}` }; return id ? { kind: 'q', id } : { kind: 'b', id: s }; });
 }
 
 export function playerScreen(app, { code, ticket }, home) {
@@ -56,14 +57,14 @@ export function playerScreen(app, { code, ticket }, home) {
   function redraw() { clearTimeout(later); const m = v.me, next = [m.killAt, m.sabAt, m.vitalsAt, m.vitals, strayed && strayed.at + OUT_FOR * 1e3].filter((x) => x && left(x) > 0); if (next.length) later = setTimeout(() => { if (gone) return; stray(); draw(); redraw(); }, left(Math.min(...next)) * 1000 + 60); }
   function event(e) {
     if (e.k === 'meeting') sfx('meeting', [400, 150, 400, 150, 400]); if (e.k === 'start') sfx('start', 300); if (e.k === 'vote' && !v.me.dead) sfx('vote', 120); if (e.k === 'back') sfx('tap'); if (e.k === 'sab') sfx('sab', [200, 100, 200]); if (e.k === 'fixed') { sfx('done'); toast(t('sab_fixed'), 'ok'); if ($('.pop.pad')) closePops(); }
-    if (e.k === 'noise') { const p = v.players.find((x) => x.id === e.p); sfx('noise', [300, 100, 300, 100, 300]); toast(`${t('noise')} ${p?.name ?? ''}${e.at ? ` · ${t('lastseen')} ${station(e.at)}` : ''}`, 'bad'); }
+    if (e.k === 'noise') { const p = v.players.find((x) => x.id === e.p); sfx('noise', [300, 100, 300, 100, 300]); toast(`${t('noise')} ${p?.name ?? ''}${e.at ? ` · ${t('lastseen')} ${placeName(v, e.at)}` : ''}`, 'bad'); }
     if (e.k === 'alltasks') setTimeout(() => { if (['play', 'ghost'].includes(mode) && !gone) void tellPop(t('alltasks'), v.me.dead ? '' : t('alltasks_p'), crew(v.me.color, 90)); }, 950);
   }
   function draw() {
     if (gone) return; const m = v.me, others = v.players.filter((p) => p.id !== m.id); root.classList.toggle('blind', mode === 'play' && v.sab?.type === 'lights' && m.role !== 'impostor');
     if (mode !== 'play') put(hud, '');
     if (mode === 'lobby') put(layer, `<section class="sheet lobby"><header><h1>${t('lobby_wait')}</h1><b class="code" dir="ltr">${v.code}</b></header><div class="meline">${crew(m.color, 84)}<div><h2>${esc(m.name)}</h2><p>${t('pick_color')}</p><div class="colors">${COLORS.map((c, i) => `<button data-act="color" data-id="${i}" style="--c:${c}" aria-label="${i + 1}" ${v.players.some((p) => p.color === i && p.id !== m.id) ? 'disabled' : ''} class="${i === m.color ? 'on' : ''}"></button>`).join('')}</div></div></div>
-      <div class="card">${cam.stream ? `<p class="okline">✓ ${t('perm_ok')}</p>` : cam.error ? `<p>${t('perm_no')}</p><button class="btn" data-act="cam">${t('perm')}</button>` : `<p>${t('perm_d')}</p><button class="btn go" data-act="cam">${t('perm')}</button>`}${v.map.kind === 'geo' ? `<p>${t('perm_loc')}</p>` : ''}${v.settings.live === false ? '' : `<p>${t('live_p')}</p>`}</div><h2>${t('players')} ${v.players.length}</h2><div class="chips">${v.players.map((p) => `<span class="chip ${p.on ? '' : 'off'}">${crew(p.color, 28)}${esc(p.name)}</span>`).join('')}</div><button class="link" data-act="leave">${t('leave')}</button></section>`);
+      <div class="card">${cam.stream ? `<p class="okline">✓ ${t('perm_ok')}</p>` : cam.error ? `<p>${t('perm_no')}</p><button class="btn" data-act="cam">${t('perm')}</button>` : `<p>${t('perm_d')}</p><button class="btn go" data-act="cam">${t('perm')}</button>`}${v.map.kind === 'geo' ? `<p>${t('perm_loc')}</p>` : ''}${v.map.kind === 'house' ? `<p>${t('rooms_hint')}</p>` : ''}${v.settings.live === false ? '' : `<p>${t('live_p')}</p>`}</div><h2>${t('players')} ${v.players.length}</h2><div class="chips">${v.players.map((p) => `<span class="chip ${p.on ? '' : 'off'}">${crew(p.color, 28)}${esc(p.name)}</span>`).join('')}</div><button class="link" data-act="leave">${t('leave')}</button></section>`);
     if (mode === 'reveal') put(layer, `<section class="reveal r-${m.role}" data-act="hide"><p>${left(v.playAt) ? until(v.playAt) : ''}</p>${crew(m.color, 150)}<h1>${t(`r_${m.role}`)}</h1><p class="big">${t(`rd_${m.role}`)}</p>${mates(others)}<p class="dim">${t('tap_role')}</p></section>`);
     if (mode === 'meeting') put(layer, meetingHtml(v, sel)); if (mode === 'over') put(layer, overHtml(v, up, `<p>${t('wait_again')}</p>${replayBtn()}<button class="btn" data-act="clips">${icon('film')} ${t('clips')}</button><button class="link" data-act="leave">${t('leave')}</button>`));
     if (mode === 'body') put(layer, `<section class="body">${m.askKiller ? `<h1>${t('who_killed')}</h1><p>${t('who_killed_p')}</p><div class="chips">${others.filter((p) => !p.dead && !p.left).map((p) => `<button class="chip" data-act="killer" data-id="${p.id}">${crew(p.color, 28)}${esc(p.name)}</button>`).join('')}</div>` : `<h1>${t('body')}</h1><p>${t('body_p')}</p>`}<div class="bodyqr">${qrSvg(qrText('b', m.token))}<b dir="ltr">${m.token}</b></div></section>`);
@@ -89,7 +90,7 @@ export function playerScreen(app, { code, ticket }, home) {
   async function got(q) {
     if (busy || mode !== 'play') return; busy = true; sfx('tap', 40);
     try {
-      if (q.kind === 'b') { net.send('report', { token: q.id, ...(fix && Date.now() - fix.at < 20e3 && fix.acc <= 40 && { lat: fix.lat, lng: fix.lng }) }); return; } const id = q.id, m = v.me; if (!STATIONS[id]) { toast(t('badqr'), 'bad'); return; } net.send('at', { id });
+      if (q.kind === 'b') { net.send('report', { token: q.id, ...(fix && Date.now() - fix.at < 20e3 && fix.acc <= 40 && { lat: fix.lat, lng: fix.lng }) }); return; } const id = q.id, m = v.me, room = roomById(v.map, id); if (room) { net.send('at', { id }); sfx('done', 60); toast(`📍 ${room.label}`, 'ok'); return; } if (!STATIONS[id]) { toast(t('badqr'), 'bad'); return; } net.send('at', { id });
       if (id === 'emergency') { const ok = await pop(`<h2>${t('emergency')}</h2><p>${t('emergency_left')}: <b>${m.meets}</b></p>${v.sab ? `<p>${t('emergency_sab')}</p>` : left(m.emergencyAt) ? `<p>${t('emergency_wait')} ${until(m.emergencyAt)}</p>` : ''}<button class="ebtn" data-v="1" ${v.sab || !m.meets ? 'disabled' : `data-ready="${m.emergencyAt}" disabled`}>${t('emergency_btn')}</button><button class="link" data-v="">${t('cancel')}</button>`, { cls: 'emerg' }); if (ok) net.send('emergency'); return; }
       if (id.startsWith('reactor')) { if (v.sab?.type !== 'reactor') { await tellPop(t('nothing_fix')); return; } await pad(id); return; }
       if (SPECIAL[id]) { if (v.sab?.type !== id) { await tellPop(t('nothing_fix')); return; } if (await doTask(id)) net.send('fix', { v: id }); return; }
@@ -102,7 +103,7 @@ export function playerScreen(app, { code, ticket }, home) {
   async function mapPop() {
     const mine = new Set(v.me.tasks.filter((x) => !x.done).map((x) => x.id)), list = v.stations.filter((s) => mine.has(s.id) || SPECIAL[s.id]);
     if (v.map.kind === 'none') { await pop(`<header><h2>${t('mytasks')}</h2><button class="x" data-v="" aria-label="${t('close')}">✕</button></header><ul class="places">${list.map((s) => `<li class="${mine.has(s.id) ? 'mine' : ''}">${STATIONS[s.id].icon}<span>${station(s.id)}<small>${esc(s.desc || '')}</small></span></li>`).join('')}</ul>`); return; }
-    let mv; await pop(`<header><h2>${t('map')}</h2><button class="x" data-v="" aria-label="${t('close')}">✕</button></header><div class="mapbox"></div>`, { cls: 'mapp', on: async (d) => { try { mv = await makeMap($('.mapbox', d), { map: v.map, pic: `/api/rooms/${code}/map?v=${v.map.v}`, controls: true }); mv.points(v.stations, (id) => (mine.has(id) ? { cls: 'mine' } : SPECIAL[id] ? { cls: 'special' } : null)); mv.frame(); } catch { toast(t('e_offline'), 'bad'); } } }); mv?.remove();
+    let mv; await pop(`<header><h2>${t('map')}</h2><button class="x" data-v="" aria-label="${t('close')}">✕</button></header><div class="mapbox"></div>`, { cls: 'mapp', on: async (d) => { try { mv = await makeMap($('.mapbox', d), { map: v.map, pic: `/api/rooms/${code}/map?v=${v.map.v}`, controls: true, solid: true }); mv.points(v.stations, (id) => (mine.has(id) ? { cls: 'mine' } : SPECIAL[id] ? { cls: 'special' } : null)); mv.frame(); } catch { toast(t('e_offline'), 'bad'); } } }); mv?.remove();
   }
   async function act(a, id, b) {
     if (a === 'color') net.send('color', { v: +id }); if (a === 'cam') await startCam(); if (a === 'flip') { b.disabled = true; await startCam(cam.facing === 'environment' ? 'user' : 'environment'); stopScan(); } if (a === 'hide') { seenRole = v.gid; view(v, []); } if (a === 'scan') void startScan(); if (a === 'map') void mapPop(); if (a === 'clips') home.clips();

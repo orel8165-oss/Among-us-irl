@@ -14,9 +14,9 @@ const W = 1240, H = 1754; // A4 at 150 dots per inch
 function page(list) {
   const c = document.createElement('canvas'), x = c.getContext('2d'), w = W / 2 - 60, h = H / 3 - 40; c.width = W; c.height = H; x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.direction = getLang() === 'he' ? 'rtl' : 'ltr';
   list.forEach((s, i) => {
-    const ox = 50 + (i % 2) * (w + 20), oy = 40 + Math.floor(i / 2) * (h + 20), mid = ox + w / 2, S = STATIONS[s.id], q = make(qrText('q', s.id)), n = q.getModuleCount(), px = Math.floor(330 / n), qx = mid - px * n / 2, qy = oy + 112;
+    const ox = 50 + (i % 2) * (w + 20), oy = 40 + Math.floor(i / 2) * (h + 20), mid = ox + w / 2, S = STATIONS[s.id] ?? { icon: '🚪', num: s.num }, q = make(qrText('q', s.id)), n = q.getModuleCount(), px = Math.floor(330 / n), qx = mid - px * n / 2, qy = oy + 112;
     x.setLineDash([10, 8]); x.strokeStyle = '#999'; x.lineWidth = 2; x.strokeRect(ox, oy, w, h); x.setLineDash([]); x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.font = '700 40px Rubik, sans-serif'; x.fillText(`${station(s.id)}  ${S.icon}`, mid, oy + 40, w - 30); x.font = '400 24px Rubik, sans-serif'; x.fillStyle = '#444'; x.fillText(station(s.id, getLang() === 'he' ? 'en' : 'he'), mid, oy + 80, w - 30);
+    x.font = '700 40px Rubik, sans-serif'; x.fillText(`${s.title ?? station(s.id)}  ${S.icon}`, mid, oy + 40, w - 30); x.font = '400 24px Rubik, sans-serif'; x.fillStyle = '#444'; x.fillText(s.title ? t('room_code') : station(s.id, getLang() === 'he' ? 'en' : 'he'), mid, oy + 80, w - 30);
     x.fillStyle = '#000'; for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (q.isDark(a, b)) x.fillRect(qx + b * px, qy + a * px, px, px);
     x.font = '700 34px Rubik, sans-serif'; x.fillText(String(S.num), mid, oy + h - 78); x.font = '400 22px Rubik, sans-serif'; x.fillStyle = '#444'; x.fillText(s.desc || t('qr_sheet'), mid, oy + h - 36, w - 30);
   }); return c;

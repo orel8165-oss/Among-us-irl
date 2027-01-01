@@ -16,7 +16,7 @@ export class Room extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url), what = url.pathname.split('/').pop(), now = Date.now(), uid = req.headers.get('x-uid');
     if (what === 'create') {
-      if (this.s && now < this.s.until) return json({ error: 'e_taken' }, 409); await this.ctx.storage.delete('map'); await this.forget();
+      if (this.s && now < this.s.until) return json({ error: 'e_taken' }, 409); await this.ctx.storage.delete('map'); await this.forget('map:'); await this.forget();
       this.s = E.create(url.searchParams.get('code'), { uid, ticket: crypto.randomUUID() }, now); this.s.now = now; await this.keep(); return json({ code: this.s.code, ticket: this.s.host.ticket });
     }
     const s = this.s; if (!s || now > s.until) return json({ error: 'e_noroom' }, 404);
@@ -26,7 +26,8 @@ export class Room extends DurableObject {
         const { pin } = await req.json(); if (!pin) return json({ code: s.code, ticket: 'map' });
         this.tries = this.tries.filter((t) => t > now - 60e3); if (this.tries.length >= 10) return json({ error: 'e_tries' }, 429); if (String(pin) !== s.pin) { this.tries.push(now); return json({ error: 'e_pin' }, 403); } return json({ code: s.code, ticket: `feed-${s.pin}` });
       }
-      if (what === 'map') { if (req.method !== 'PUT') return jpeg(await this.ctx.storage.get('map')); if (this.who(url.searchParams.get('t'))?.kind !== 'host') return json({ error: 'e_bad' }, 403); const b = await picture(req); if (!b) return json({ error: 'e_picture' }, 400); await this.ctx.storage.put('map', b); return json({ ok: true }); }
+      if (what === 'map') { const f = url.searchParams.get('f'), key = f ? `map:${f}` : 'map'; if (f && !/^\d{1,2}$/.test(f)) return json({ error: 'e_bad' }, 400); if (req.method !== 'PUT') return jpeg(await this.ctx.storage.get(key)); // f: a floor of a house
+        if (this.who(url.searchParams.get('t'))?.kind !== 'host') return json({ error: 'e_bad' }, 403); const b = await picture(req); if (!b) return json({ error: 'e_picture' }, 400); await this.ctx.storage.put(key, b); return json({ ok: true }); }
       if (what === 'replay') { const who = this.who(url.searchParams.get('t')); if (!who || who.kind === 'map') return json({ error: 'e_gone' }, 403); if (s.phase !== 'over') return json({ error: 'e_notnow' }, 409); await this.flush(now); const places = [...(await this.ctx.storage.list({ prefix: 'r:' })).values()].flat(); return json({ ...E.replay(s), places }); }
       if (what === 'ws') {
         const who = this.who(url.searchParams.get('t')); if (!who) return json({ error: 'e_gone' }, 403); if (req.headers.get('upgrade') !== 'websocket') return json({ ok: true }); if (this.ctx.getWebSockets().length > 80) return json({ error: 'e_full' }, 429);
@@ -52,7 +53,7 @@ export class Room extends DurableObject {
     if (loc[2] <= 60 && now >= s.playAt) { this.track.push([p.id, now, +m.lat.toFixed(6), +m.lng.toFixed(6)]); if (now - this.flushed > FLUSH) await this.flush(now); }
   }
   async flush(now) { this.flushed = now; if (!this.track.length) return; const t = this.track; this.track = []; await this.ctx.storage.put(`r:${now}`, t); }
-  async forget() { this.track = []; const keys = [...(await this.ctx.storage.list({ prefix: 'r:' })).keys()]; for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128)); }
+  async forget(prefix = 'r:') { this.track = []; const keys = [...(await this.ctx.storage.list({ prefix })).keys()]; for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128)); }
   /** Two phones agree here how to send a live picture. The picture itself never passes through the server. */
   link(who, m) { const s = this.s, to = m.to === 'host' ? { kind: 'host' } : { kind: 'player', id: m.to }; if (!['host', 'player'].includes(who.kind) || !E.mayLink(s, who, to)) return; const msg = JSON.stringify({ t: 'rtc', from: who.id ?? 'host', sid: String(m.sid).slice(0, 24), k: m.k, d: m.d }); for (const w of this.ctx.getWebSockets()) { const a = w.deserializeAttachment(); if (a.kind === to.kind && a.id === to.id) try { w.send(msg); } catch { /* closing */ } } }
   async webSocketClose(ws) { const who = ws.deserializeAttachment(); if (this.s && who?.id && !this.of(who.id).some((w) => w !== ws && w.readyState === 1)) { E.hold(this.s, who.id); this.s.now = Date.now(); this.send(ws); } }
@@ -78,9 +79,10 @@ export class Library extends DurableObject {
   async fetch(req) {
     const [id, pic] = new URL(req.url).pathname.split('/').slice(1), st = this.ctx.storage, list = (await st.get('list')) ?? [];
     if (!id) return json({ maps: list }); if (!/^[a-z0-9]{6,20}$/.test(id)) return json({ error: 'e_bad' }, 400);
-    if (pic) { if (req.method !== 'PUT') return jpeg(await st.get(`p:${id}`)); const b = await picture(req); if (!b) return json({ error: 'e_picture' }, 400); if (!list.some((x) => x.id === id)) return json({ error: 'e_bad' }, 404); await st.put(`p:${id}`, b); return json({ ok: true }); }
+    const key = `p:${id}${pic?.slice(3) ? `:${pic.slice(3)}` : ''}`; if (pic && !/^pic\d{0,2}$/.test(pic)) return json({ error: 'e_bad' }, 404); // pic3: the plan of floor 3
+    if (pic) { if (req.method !== 'PUT') return jpeg(await st.get(key)); const b = await picture(req); if (!b) return json({ error: 'e_picture' }, 400); if (!list.some((x) => x.id === id)) return json({ error: 'e_bad' }, 404); await st.put(key, b); return json({ ok: true }); }
     const rest = list.filter((x) => x.id !== id);
-    if (req.method === 'DELETE') { await st.put('list', rest); await st.delete(`p:${id}`); return json({ maps: rest }); }
+    if (req.method === 'DELETE') { await st.put('list', rest); await st.delete([...(await st.list({ prefix: `p:${id}` })).keys()]); return json({ maps: rest }); }
     if (req.method === 'PUT') { if (rest.length >= 12) return json({ error: 'e_maps' }, 409); const b = await req.json(); if (JSON.stringify(b).length > 20000) return json({ error: 'e_bad' }, 400); const one = { id, name: String(b.name ?? '').slice(0, 30) || '?', at: Date.now(), settings: b.settings, map: b.map, stations: b.stations }; await st.put('list', [one, ...rest]); return json({ maps: [one, ...rest] }); }
     return json({ error: 'e_bad' }, 405);
   }

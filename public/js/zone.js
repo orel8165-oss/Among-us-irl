@@ -1,4 +1,5 @@
 // The play area on a real map: a free shape, { p: [[lat, lng], ...], cell: metres }, with a grid inside. Squares are called B3: letter across, number down.
+import { roomSpot, roomsOf } from './house.js';
 export const CELLS = [5, 10, 20, 50, 100], MAX_CORNERS = 30, MAX_AREAS = 12, LINES = 26;
 /** Seconds to come back after leaving the play area, before the manager is called. */
 export const OUT_FOR = 15;
@@ -19,7 +20,9 @@ const areaAt = (map, lat, lng, bad) => (map?.areas ?? []).find((a) => !!a.bad ==
 /** Is the point in a forbidden place? */
 export const isBad = (map, lat, lng) => !!areaAt(map, lat, lng, true);
 /** What to call a point ({ x: lng, y: lat }): the named place, the square, or both. */
-export function spotName(map, s) { if (map?.kind !== 'geo' || !Number.isFinite(s?.x)) return ''; return [areaAt(map, s.y, s.x, false)?.name, cellOf(map, s)].filter(Boolean).join(' · '); }
+export function spotName(map, s) { if (map?.kind === 'house') return roomSpot(map, s); if (map?.kind !== 'geo' || !Number.isFinite(s?.x)) return ''; return [areaAt(map, s.y, s.x, false)?.name, cellOf(map, s)].filter(Boolean).join(' · '); }
+/** The names of places that whoever found a body can choose from. */
+export const placesOf = (map) => (map?.kind === 'house' ? roomsOf(map).map((r) => r.label) : (map?.areas ?? []).filter((a) => a.name && !a.bad).map((a) => a.name));
 /** Metres from the nearest edge of a shape. */
 function edge([x, y], l) { let d = Infinity; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const [a, b] = l[j], [c, e] = l[i], u = c - a, w = e - b, k = Math.max(0, Math.min(1, ((x - a) * u + (y - b) * w) / (u * u + w * w || 1))); d = Math.min(d, Math.hypot(x - a - k * u, y - b - k * w)); } return d; }
 /** 'zone' when a phone is outside the play area, 'bad' when it is in a forbidden place, or ''. Places are metres off, so up to 10 metres of doubt count as inside. */
